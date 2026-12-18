@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { col } from "../db.js";
+import { col, toId } from "../db.js";
 import { sendMail } from "./mailer.js";
 
 /** Wraps async route handlers so thrown errors reach the error middleware */
@@ -49,7 +49,15 @@ export async function notify(user, { message, type = "info", link = "", emailSub
     read: false,
     createdAt: new Date(),
   });
-  if (emailSubject && user.email) sendMail(user.email, emailSubject, message).catch(() => {});
+  let email = user.email;
+  if (emailSubject && !email) {
+    const u = await col("user").findOne({ _id: toId(userId) }, { projection: { email: 1 } });
+    email = u?.email;
+  }
+  // awaited (with a cap) so serverless functions don't exit before the mail is sent
+  if (emailSubject && email) {
+    await Promise.race([sendMail(email, emailSubject, message).catch((e) => console.error("Mail error:", e.message)), new Promise((r) => setTimeout(r, 8000))]);
+  }
 }
 
 export const BOOKING_FLOW = ["confirmed", "preparation", "in_progress", "completed"];
