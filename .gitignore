@@ -3,3 +3,6 @@ node_modules
 .vercel
 *.log
 .localdb
+CLAUDE.md
+AGENTS.md
+.claude
