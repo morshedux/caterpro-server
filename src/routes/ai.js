@@ -121,20 +121,28 @@ ${catalog || "No packages are published yet."}`;
 
     const client = getAI();
     if (client) {
-      try {
-        const contents = [
-          ...history.map((h) => ({ role: h.role === "assistant" ? "model" : "user", parts: [{ text: h.content }] })),
-          { role: "user", parts: [{ text: message }] },
-        ];
-        const result = await client.models.generateContent({
-          model: process.env.GEMINI_MODEL || "gemini-2.5-flash",
-          contents,
-          config: { systemInstruction: system, temperature: 0.4, maxOutputTokens: 700 },
-        });
-        const reply = result.text?.trim();
-        if (reply) return res.json({ reply, suggestions, source: "gemini" });
-      } catch (err) {
-        console.error("Gemini error:", err.message);
+      const contents = [
+        ...history.map((h) => ({ role: h.role === "assistant" ? "model" : "user", parts: [{ text: h.content }] })),
+        { role: "user", parts: [{ text: message }] },
+      ];
+      // fall through a chain of models on transient 429/503 "high demand" errors
+      const models = [process.env.GEMINI_MODEL || "gemini-3.8-flash", "gemini-3.5-flash-lite"].filter(
+        (m, i, a) => a.indexOf(m) === i
+      );
+      for (const model of models) {
+        try {
+          const result = await client.models.generateContent({
+            model,
+            contents,
+            config: { systemInstruction: system, temperature: 0.4, maxOutputTokens: 4096, httpOptions: { timeout: 20000 } },
+          });
+          const reply = result.text?.trim();
+          if (reply) return res.json({ reply, suggestions, source: "gemini" });
+          break;
+        } catch (err) {
+          console.error("Gemini error:", err.message);
+          if (!/503|429|404|UNAVAILABLE|RESOURCE_EXHAUSTED|NOT_FOUND/.test(err.message)) break;
+        }
       }
     }
 
